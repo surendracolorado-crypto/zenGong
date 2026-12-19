@@ -16,7 +16,6 @@ from pathlib import Path
 BUNDLE_IDS = (
     "com.chauhan.zengong",
     "com.chauhan.zengong.ZenGongWidgetExtension",
-    "com.chauhan.zengong.watchkitapp",
 )
 PROFILE_PREFIX = "ZenGong AppStore"
 

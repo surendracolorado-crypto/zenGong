@@ -26,6 +26,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong
+        TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes in Apple Health."
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes in Apple Health."
@@ -39,6 +40,7 @@ targets:
     info:
       path: ZenGong/Info.plist
       properties:
+        ITSAppUsesNonExemptEncryption: false
         UIBackgroundModes:
           - audio
         NSSupportsLiveActivities: true
@@ -48,15 +50,8 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
     dependencies:
       - target: ZenGongWidgetExtension
-      - target: ZenGongWatch
-        embed: true
 
   ZenGongWidgetExtension:
     type: app-extension
@@ -70,6 +65,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong.ZenGongWidgetExtension
+        TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
     info:
       path: ZenGongWidgetExtension/Info.plist
@@ -77,30 +73,3 @@ targets:
         CFBundleDisplayName: Zen Gong Live Activity
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-
-  ZenGongWatch:
-    type: application
-    platform: watchOS
-    sources:
-      - path: ZenGongWatch
-        excludes:
-          - "**/.DS_Store"
-      - path: Shared/ZenSyncManager.swift
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong.watchkitapp
-        WKCompanionAppBundleIdentifier: com.chauhan.zengong
-        CODE_SIGN_STYLE: Automatic
-    entitlements:
-      path: ZenGongWatch/ZenGongWatch.entitlements
-      properties:
-        com.apple.developer.healthkit: true
-    info:
-      path: ZenGongWatch/Info.plist
-      properties:
-        WKApplication: true
-        WKCompanionAppBundleIdentifier: com.chauhan.zengong
-        WKBackgroundModes:
-          - mindfulness
-        NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."
-        NSHealthUpdateUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."

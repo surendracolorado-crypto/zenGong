@@ -35,9 +35,11 @@ final class GongAudioEngine {
         if keepAlivePlayer == nil {
             keepAlivePlayer = try? AVAudioPlayer(contentsOf: url)
             keepAlivePlayer?.numberOfLoops = -1
-            keepAlivePlayer?.volume = 0.0
+            keepAlivePlayer?.volume = 0.04
         }
-        keepAlivePlayer?.play()
+        if keepAlivePlayer?.isPlaying != true {
+            keepAlivePlayer?.play()
+        }
     }
 
     func stopKeepAlive() {
@@ -83,10 +85,13 @@ final class GongAudioEngine {
             try? writeWAV(samples: threeStrikes, sampleRate: UInt32(sampleRate), to: tripleGongURL)
         }
 
-        if !fileManager.fileExists(atPath: silentURL.path) {
-            let silentSamples = [Int16](repeating: 0, count: sampleRate)
-            try? writeWAV(samples: silentSamples, sampleRate: UInt32(sampleRate), to: silentURL)
+        // Near-silent tone keeps iOS from suspending the session; digital silence often does not.
+        var keepAliveSamples = [Int16](repeating: 0, count: sampleRate)
+        for i in 0..<sampleRate {
+            let t = Double(i) / Double(sampleRate)
+            keepAliveSamples[i] = Int16(sin(2.0 * .pi * 40.0 * t) * 700.0)
         }
+        try? writeWAV(samples: keepAliveSamples, sampleRate: UInt32(sampleRate), to: silentURL)
 
         self.gongFileURL = singleGongURL
         self.silenceFileURL = silentURL
@@ -205,6 +210,7 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
     static let shared = GongNotificationFallbackManager()
     private let center = UNUserNotificationCenter.current()
     private let idPrefix = "zen_gong_milestone_"
+    private var scheduleGeneration = 0
 
     private override init() {
         super.init()
@@ -218,61 +224,80 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
     func scheduleRemainingMilestones(
         totalMinutes: Int,
         elapsedSeconds: TimeInterval,
-        gongCountProvider: (Int) -> Int
+        gongCountProvider: @escaping (Int) -> Int
     ) {
-        cancelAllMilestones()
+        cancelAllMilestones { [weak self] in
+            guard let self else { return }
+            self.scheduleGeneration += 1
+            let generation = self.scheduleGeneration
 
-        let stepCount = max(1, totalMinutes / 5)
-        for step in 1...stepCount {
-            let minute = step * 5
-            let milestoneSeconds = TimeInterval(minute * 60)
-            let delta = milestoneSeconds - elapsedSeconds
+            let stepCount = max(1, totalMinutes / 5)
+            for step in 1...stepCount {
+                let minute = step * 5
+                let milestoneSeconds = TimeInterval(minute * 60)
+                let delta = milestoneSeconds - elapsedSeconds
 
-            guard delta > 0.5 else { continue }
-            let gongs = gongCountProvider(minute)
-            guard gongs > 0 else { continue }
+                guard delta > 0.5 else { continue }
+                let gongs = gongCountProvider(minute)
+                guard gongs > 0 else { continue }
 
-            let content = UNMutableNotificationContent()
-            if minute == totalMinutes {
-                content.title = "Session Complete"
-                content.body = "\(totalMinutes)-minute meditation finished — 3 closing gongs."
-            } else {
-                content.title = "\(minute)-Minute Milestone"
-                content.body = "\(gongs) \(gongs == 1 ? "gong" : "gongs") • \(totalMinutes - minute)m remaining"
+                let content = UNMutableNotificationContent()
+                if minute == totalMinutes {
+                    content.title = "Session Complete"
+                    content.body = "\(totalMinutes)-minute meditation finished — 3 closing gongs."
+                } else {
+                    content.title = "\(minute)-Minute Milestone"
+                    content.body = "\(gongs) \(gongs == 1 ? "gong" : "gongs") • \(totalMinutes - minute)m remaining"
+                }
+
+                let soundFileName = "gong_\(min(3, max(1, gongs)))x.wav"
+                content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: soundFileName))
+
+                if #available(iOS 15.0, *) {
+                    content.interruptionLevel = .timeSensitive
+                }
+
+                // Fire shortly after the in-app gong so a live timer can cancel the fallback first.
+                let trigger = UNTimeIntervalNotificationTrigger(
+                    timeInterval: max(1.0, delta + 2.0),
+                    repeats: false
+                )
+
+                let request = UNNotificationRequest(
+                    identifier: "\(self.idPrefix)\(generation)_\(minute)",
+                    content: content,
+                    trigger: trigger
+                )
+                self.center.add(request)
             }
-
-            let soundFileName = "gong_\(min(3, max(1, gongs)))x.wav"
-            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: soundFileName))
-
-            if #available(iOS 15.0, *) {
-                content.interruptionLevel = .timeSensitive
-            }
-
-            let trigger = UNTimeIntervalNotificationTrigger(
-                timeInterval: delta + 1.5,
-                repeats: false
-            )
-
-            let request = UNNotificationRequest(
-                identifier: "\(idPrefix)\(minute)",
-                content: content,
-                trigger: trigger
-            )
-            center.add(request)
         }
     }
 
     func cancelMilestone(minute: Int) {
-        let id = "\(idPrefix)\(minute)"
-        center.removePendingNotificationRequests(withIdentifiers: [id])
-        center.removeDeliveredNotifications(withIdentifiers: [id])
+        center.getPendingNotificationRequests { requests in
+            let ids = requests.map(\.identifier).filter {
+                $0.hasPrefix(self.idPrefix) && Self.minute(fromMilestoneIdentifier: $0) == minute
+            }
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        }
+        center.getDeliveredNotifications { notifications in
+            let ids = notifications.map(\.request.identifier).filter {
+                $0.hasPrefix(self.idPrefix) && Self.minute(fromMilestoneIdentifier: $0) == minute
+            }
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        }
     }
 
-    func cancelAllMilestones() {
+    func cancelAllMilestones(completion: (() -> Void)? = nil) {
         let prefix = idPrefix
         center.getPendingNotificationRequests { requests in
             let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+            DispatchQueue.main.async {
+                completion?()
+            }
         }
     }
 
@@ -282,10 +307,33 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         if notification.request.identifier.hasPrefix("zen_gong_milestone_") {
-            completionHandler([])
+            let minute = Self.minute(fromMilestoneIdentifier: notification.request.identifier)
+            Task { @MainActor in
+                let playedInApp = MeditationTimerViewModel.shared.handleMilestoneNotification(minute: minute)
+                completionHandler(playedInApp ? [] : [.banner, .sound])
+            }
         } else {
             completionHandler([.banner, .sound])
         }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let identifier = response.notification.request.identifier
+        if identifier.hasPrefix("zen_gong_milestone_") {
+            let minute = Self.minute(fromMilestoneIdentifier: identifier)
+            Task { @MainActor in
+                MeditationTimerViewModel.shared.handleMilestoneNotification(minute: minute)
+            }
+        }
+        completionHandler()
+    }
+
+    nonisolated private static func minute(fromMilestoneIdentifier identifier: String) -> Int {
+        Int(identifier.split(separator: "_").last ?? "") ?? 0
     }
 }
 
@@ -414,6 +462,8 @@ final class MeditationTimerViewModel: ObservableObject {
     private var sessionStartDate: Date?
     private var lastChimedMinute: Int = -1
     private var strikeTasks: [Task<Void, Never>] = []
+    private var queuedGongSequences: [(count: Int, stopKeepAliveAfter: Bool)] = []
+    private var isPlayingGongSequence = false
     private var currentSessionID: String = UUID().uuidString
     private var isApplyingRemoteSync: Bool = false
     private let stateStorageKey = "zen_gong_persisted_session_v1"
@@ -503,11 +553,13 @@ final class MeditationTimerViewModel: ObservableObject {
         )
 
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        let sessionTimer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tick()
             }
         }
+        RunLoop.main.add(sessionTimer, forMode: .common)
+        timer = sessionTimer
 
         persistSessionState()
         broadcastSync(action: .startOrResume)
@@ -595,6 +647,7 @@ final class MeditationTimerViewModel: ObservableObject {
 
             if currentElapsed >= cap {
                 elapsedSeconds = cap
+                finishDueMilestonesBeforeComplete()
                 clearPersistedSessionState()
                 completeSession()
             } else {
@@ -640,33 +693,87 @@ final class MeditationTimerViewModel: ObservableObject {
 
         if current >= totalSeconds {
             elapsedSeconds = totalSeconds
+            finishDueMilestonesBeforeComplete()
             completeSession()
             return
         }
 
         elapsedSeconds = current
-        let currentWholeMinute = Int(current) / 60
+        chimeDueMilestones(upTo: current)
+    }
 
-        if currentWholeMinute >= 5,
-           currentWholeMinute % 5 == 0,
-           currentWholeMinute > lastChimedMinute {
-            lastChimedMinute = currentWholeMinute
-            let count = gongCount(forMinute: currentWholeMinute)
-            if count > 0 {
-                GongNotificationFallbackManager.shared.cancelMilestone(minute: currentWholeMinute)
-                statusLabel = "\(currentWholeMinute)m Milestone — \(count) \(count == 1 ? "Gong" : "Gongs")"
-                triggerGongSequence(count: count)
-                persistSessionState()
+    func handleForegroundCatchUp() {
+        guard isRunning else { return }
+        tick()
+        GongAudioEngine.shared.startKeepAlive()
+    }
 
-                let next = nextMilestoneSummary()
-                LiveActivityManager.shared.startOrResume(
-                    totalMinutes: selectedDurationMinutes,
-                    elapsedSeconds: current,
-                    subtitle: next.label,
-                    nextGongCount: next.count
-                )
-            }
+    @discardableResult
+    func handleMilestoneNotification(minute: Int) -> Bool {
+        guard isRunning, minute >= 5 else { return false }
+
+        let current = currentElapsedSeconds()
+        if current >= totalSeconds || (minute >= selectedDurationMinutes && current + 2.5 >= totalSeconds) {
+            elapsedSeconds = totalSeconds
+            finishDueMilestonesBeforeComplete()
+            completeSession()
+            return true
         }
+
+        elapsedSeconds = current
+        let alreadyChimed = lastChimedMinute >= minute
+        let target = max(current, TimeInterval(minute * 60))
+        chimeDueMilestones(upTo: min(target, totalSeconds - 0.01))
+        return alreadyChimed || lastChimedMinute >= minute
+    }
+
+    private func currentElapsedSeconds() -> TimeInterval {
+        if let resumeDate = lastResumeDate, isRunning {
+            return accumulatedTime + Date().timeIntervalSince(resumeDate)
+        }
+        return accumulatedTime
+    }
+
+    private func finishDueMilestonesBeforeComplete() {
+        let lastIntervalMinute = selectedDurationMinutes - 5
+        guard lastIntervalMinute >= 5 else { return }
+        chimeDueMilestones(upTo: TimeInterval(lastIntervalMinute * 60))
+    }
+
+    private func chimeDueMilestones(upTo elapsed: TimeInterval) {
+        let currentWholeMinute = Int(elapsed) / 60
+        let lastIntervalMinute = max(0, selectedDurationMinutes - 5)
+        let dueMinute = min(lastIntervalMinute, (currentWholeMinute / 5) * 5)
+        guard dueMinute >= 5, dueMinute > lastChimedMinute else { return }
+
+        var minute = lastChimedMinute < 5 ? 5 : ((lastChimedMinute / 5) + 1) * 5
+        var lastPlayedMinute = lastChimedMinute
+        var lastPlayedCount = 0
+
+        while minute <= dueMinute {
+            let count = gongCount(forMinute: minute)
+            GongNotificationFallbackManager.shared.cancelMilestone(minute: minute)
+            if count > 0 {
+                triggerGongSequence(count: count)
+                lastPlayedMinute = minute
+                lastPlayedCount = count
+            }
+            minute += 5
+        }
+
+        lastChimedMinute = dueMinute
+        if lastPlayedCount > 0 {
+            statusLabel = "\(lastPlayedMinute)m Milestone — \(lastPlayedCount) \(lastPlayedCount == 1 ? "Gong" : "Gongs")"
+        }
+        persistSessionState()
+
+        let next = nextMilestoneSummary()
+        LiveActivityManager.shared.startOrResume(
+            totalMinutes: selectedDurationMinutes,
+            elapsedSeconds: elapsed,
+            subtitle: next.label,
+            nextGongCount: next.count
+        )
     }
 
     private func completeSession() {
@@ -676,7 +783,7 @@ final class MeditationTimerViewModel: ObservableObject {
         lastChimedMinute = selectedDurationMinutes
         statusLabel = "Session Complete — 3 Closing Gongs"
 
-        GongNotificationFallbackManager.shared.cancelMilestone(minute: selectedDurationMinutes)
+        GongNotificationFallbackManager.shared.cancelAllMilestones()
         LiveActivityManager.shared.end(completed: true, totalMinutes: selectedDurationMinutes)
 
         if logToHealthKit, let start = sessionStartDate {
@@ -751,12 +858,20 @@ final class MeditationTimerViewModel: ObservableObject {
     }
 
     private func triggerGongSequence(count: Int, stopKeepAliveAfter: Bool = false) {
-        cancelPendingStrikes()
+        queuedGongSequences.append((count, stopKeepAliveAfter))
+        playNextQueuedGongSequence()
+    }
+
+    private func playNextQueuedGongSequence() {
+        guard !isPlayingGongSequence, !queuedGongSequences.isEmpty else { return }
+        isPlayingGongSequence = true
+        let item = queuedGongSequences.removeFirst()
+
         let task = Task { @MainActor in
             let haptic = UIImpactFeedbackGenerator(style: .soft)
             haptic.prepare()
 
-            for index in 0..<count {
+            for index in 0..<item.count {
                 if index > 0 {
                     try? await Task.sleep(nanoseconds: 2_850_000_000)
                 }
@@ -766,11 +881,16 @@ final class MeditationTimerViewModel: ObservableObject {
                 rippleTriggerID = UUID()
             }
 
-            if stopKeepAliveAfter {
+            if item.stopKeepAliveAfter {
                 try? await Task.sleep(nanoseconds: 6_500_000_000)
                 if !self.isRunning {
                     GongAudioEngine.shared.stopKeepAlive()
                 }
+            }
+
+            self.isPlayingGongSequence = false
+            if !Task.isCancelled {
+                self.playNextQueuedGongSequence()
             }
         }
         strikeTasks.append(task)
@@ -779,6 +899,8 @@ final class MeditationTimerViewModel: ObservableObject {
     private func cancelPendingStrikes() {
         strikeTasks.forEach { $0.cancel() }
         strikeTasks.removeAll()
+        queuedGongSequences.removeAll()
+        isPlayingGongSequence = false
     }
 }
 

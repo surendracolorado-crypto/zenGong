@@ -103,11 +103,13 @@ final class WatchMeditationViewModel: NSObject, ObservableObject, @preconcurrenc
         }
 
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        let sessionTimer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tick()
             }
         }
+        RunLoop.main.add(sessionTimer, forMode: .common)
+        timer = sessionTimer
 
         broadcastSync(action: .startOrResume)
     }
@@ -160,14 +162,14 @@ final class WatchMeditationViewModel: NSObject, ObservableObject, @preconcurrenc
 
         elapsedSeconds = current
         let wholeMinute = Int(current) / 60
+        let lastIntervalMinute = max(0, selectedDurationMinutes - 5)
+        let dueMinute = min(lastIntervalMinute, (wholeMinute / 5) * 5)
 
-        if wholeMinute >= 5,
-           wholeMinute % 5 == 0,
-           wholeMinute > lastChimedMinute {
-            lastChimedMinute = wholeMinute
-            let count = gongCount(forMinute: wholeMinute)
+        if dueMinute >= 5, dueMinute > lastChimedMinute {
+            lastChimedMinute = dueMinute
+            let count = gongCount(forMinute: dueMinute)
             if count > 0 {
-                statusText = "\(wholeMinute)m • \(count)x Gong"
+                statusText = "\(dueMinute)m • \(count)x Gong"
                 playWristGongSequence(count: count)
             }
         } else if wholeMinute > lastChimedMinute && lastChimedMinute >= 0 {
