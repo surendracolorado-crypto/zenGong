@@ -86,6 +86,8 @@ targets:
     info:
       path: ZenGongWatch/Info.plist
       properties:
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.chauhan.zengong
         WKBackgroundModes:
           - mindfulness
         NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."
