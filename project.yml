@@ -67,7 +67,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
   ZenGongWatch:
-    type: watchkit2-container
+    type: application
     platform: watchOS
     sources:
       - path: ZenGongWatch
