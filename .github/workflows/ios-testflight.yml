@@ -39,11 +39,13 @@ jobs:
           SRC_ICON="Assets/ZenGongAppIcon.jpg"
           test -f "$SRC_ICON"
 
-          for catalog in "ZenGong/Assets.xcassets" "ZenGongWatch/Assets.xcassets"; do
-            ICONSET="$catalog/AppIcon.appiconset"
-            mkdir -p "$ICONSET"
-            sips -s format png -z 1024 1024 "$SRC_ICON" --out "$ICONSET/AppIcon-1024.png" >/dev/null
-            python3 - <<'PY' "$ICONSET/AppIcon-1024.png"
+          prepare_icon() {
+            local catalog="$1"
+            local platform="$2"
+            local iconset="$catalog/AppIcon.appiconset"
+            mkdir -p "$iconset"
+            sips -s format png -z 1024 1024 "$SRC_ICON" --out "$iconset/AppIcon-1024.png" >/dev/null
+            python3 - <<'PY' "$iconset/AppIcon-1024.png"
           import sys
           try:
               from PIL import Image
@@ -53,13 +55,13 @@ jobs:
           except Exception:
               pass
           PY
-            cat > "$ICONSET/Contents.json" <<'JSON'
+            cat > "$iconset/Contents.json" <<JSON
           {
             "images": [
               {
                 "filename": "AppIcon-1024.png",
                 "idiom": "universal",
-                "platform": "ios",
+                "platform": "$platform",
                 "size": "1024x1024"
               }
             ],
@@ -69,7 +71,10 @@ jobs:
             }
           }
           JSON
-          done
+          }
+
+          prepare_icon "ZenGong/Assets.xcassets" "ios"
+          prepare_icon "ZenGongWatch/Assets.xcassets" "watchos"
 
       - name: Install XcodeGen & generate ZenGong.xcodeproj
         run: |
