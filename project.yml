@@ -35,7 +35,7 @@ targets:
       path: ZenGong/ZenGong.entitlements
       properties:
         com.apple.developer.healthkit: true
-        aps-environment: development
+        aps-environment: production
     info:
       path: ZenGong/Info.plist
       properties:

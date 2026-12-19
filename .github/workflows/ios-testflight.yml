@@ -11,8 +11,10 @@ on:
       - 'ZenGongWatch/**'
       - 'Shared/**'
       - 'Assets/**'
+      - 'scripts/**'
       - 'project.yml'
       - 'ExportOptions.plist'
+      - '.github/workflows/ios-testflight.yml'
 
 jobs:
   archive-and-upload:
@@ -91,11 +93,20 @@ jobs:
           chmod 600 "$ASC_KEY_PATH"
           echo "ASC_KEY_PATH=$ASC_KEY_PATH" >> "$GITHUB_ENV"
 
-      - name: Inject Team ID into ExportOptions.plist
+      - name: Install Apple Distribution certificate
+        uses: apple-actions/import-codesign-certs@v3
+        with:
+          p12-file-base64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          p12-password: ${{ secrets.P12_PASSWORD }}
+
+      - name: Install App Store provisioning profiles
         env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          DIST_CERT_SERIAL: "52C325C6237931EA43DCF932A8D129B2"
         run: |
-          sed -i '' "s/__TEAM_ID__/${APPLE_TEAM_ID}/g" ExportOptions.plist
+          python3 scripts/install_appstore_signing.py
 
       - name: Set unique build number from GitHub run number
         run: |
@@ -128,7 +139,6 @@ jobs:
             -archivePath "$RUNNER_TEMP/ZenGong.xcarchive" \
             -exportPath "$RUNNER_TEMP/ZenGongExport" \
             -exportOptionsPlist ExportOptions.plist \
-            -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"

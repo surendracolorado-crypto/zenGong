@@ -2,3 +2,7 @@
 .env.*
 *.p8
 AuthKey_*.p8
+*.p12
+*.cer
+*.mobileprovision
+__pycache__/
