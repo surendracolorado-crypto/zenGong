@@ -18,7 +18,7 @@ on:
 
 jobs:
   archive-and-upload:
-    name: Build, Archive & Upload (iOS + Widget)
+    name: Build, Archive & Upload (iOS + Widget + watchOS)
     runs-on: macos-15
 
     env:
@@ -76,6 +76,7 @@ jobs:
           }
 
           prepare_icon "ZenGong/Assets.xcassets" "ios"
+          prepare_icon "ZenGongWatch/Assets.xcassets" "watchos"
 
       - name: Install XcodeGen & generate ZenGong.xcodeproj
         run: |
@@ -111,7 +112,7 @@ jobs:
         run: |
           xcrun agvtool new-version -all "${{ github.run_number }}" || true
 
-      - name: Archive Zen Gong (iOS + WidgetKit)
+      - name: Archive Zen Gong (iOS + WidgetKit + watchOS)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

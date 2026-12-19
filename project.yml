@@ -52,6 +52,8 @@ targets:
           - UIInterfaceOrientationPortrait
     dependencies:
       - target: ZenGongWidgetExtension
+      - target: ZenGongWatch
+        embed: true
 
   ZenGongWidgetExtension:
     type: app-extension
@@ -73,3 +75,31 @@ targets:
         CFBundleDisplayName: Zen Gong Live Activity
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  ZenGongWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: ZenGongWatch
+        excludes:
+          - "**/.DS_Store"
+      - path: Shared/ZenSyncManager.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong.watchkitapp
+        WKCompanionAppBundleIdentifier: com.chauhan.zengong
+        CODE_SIGN_STYLE: Automatic
+    entitlements:
+      path: ZenGongWatch/ZenGongWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+    info:
+      path: ZenGongWatch/Info.plist
+      properties:
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.chauhan.zengong
+        WKBackgroundModes:
+          - mindfulness
+        NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."
+        NSHealthUpdateUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."
