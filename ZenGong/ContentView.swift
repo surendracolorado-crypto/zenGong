@@ -224,66 +224,80 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
     func scheduleRemainingMilestones(
         totalMinutes: Int,
         elapsedSeconds: TimeInterval,
-        gongCountProvider: @escaping (Int) -> Int
+        gongCountProvider: @escaping @Sendable (Int) -> Int
     ) {
-        cancelAllMilestones { [weak self] in
-            guard let self else { return }
-            self.scheduleGeneration += 1
-            let generation = self.scheduleGeneration
-
-            let stepCount = max(1, totalMinutes / 5)
-            for step in 1...stepCount {
-                let minute = step * 5
-                let milestoneSeconds = TimeInterval(minute * 60)
-                let delta = milestoneSeconds - elapsedSeconds
-
-                guard delta > 0.5 else { continue }
-                let gongs = gongCountProvider(minute)
-                guard gongs > 0 else { continue }
-
-                let content = UNMutableNotificationContent()
-                if minute == totalMinutes {
-                    content.title = "Session Complete"
-                    content.body = "\(totalMinutes)-minute meditation finished — 3 closing gongs."
-                } else {
-                    content.title = "\(minute)-Minute Milestone"
-                    content.body = "\(gongs) \(gongs == 1 ? "gong" : "gongs") • \(totalMinutes - minute)m remaining"
-                }
-
-                let soundFileName = "gong_\(min(3, max(1, gongs)))x.wav"
-                content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: soundFileName))
-
-                if #available(iOS 15.0, *) {
-                    content.interruptionLevel = .timeSensitive
-                }
-
-                // Fire shortly after the in-app gong so a live timer can cancel the fallback first.
-                let trigger = UNTimeIntervalNotificationTrigger(
-                    timeInterval: max(1.0, delta + 2.0),
-                    repeats: false
+        cancelAllMilestones {
+            Task { @MainActor in
+                GongNotificationFallbackManager.shared.enqueueMilestones(
+                    totalMinutes: totalMinutes,
+                    elapsedSeconds: elapsedSeconds,
+                    gongCountProvider: gongCountProvider
                 )
-
-                let request = UNNotificationRequest(
-                    identifier: "\(self.idPrefix)\(generation)_\(minute)",
-                    content: content,
-                    trigger: trigger
-                )
-                self.center.add(request)
             }
         }
     }
 
+    private func enqueueMilestones(
+        totalMinutes: Int,
+        elapsedSeconds: TimeInterval,
+        gongCountProvider: @Sendable (Int) -> Int
+    ) {
+        scheduleGeneration += 1
+        let generation = scheduleGeneration
+
+        let stepCount = max(1, totalMinutes / 5)
+        for step in 1...stepCount {
+            let minute = step * 5
+            let milestoneSeconds = TimeInterval(minute * 60)
+            let delta = milestoneSeconds - elapsedSeconds
+
+            guard delta > 0.5 else { continue }
+            let gongs = gongCountProvider(minute)
+            guard gongs > 0 else { continue }
+
+            let content = UNMutableNotificationContent()
+            if minute == totalMinutes {
+                content.title = "Session Complete"
+                content.body = "\(totalMinutes)-minute meditation finished — 3 closing gongs."
+            } else {
+                content.title = "\(minute)-Minute Milestone"
+                content.body = "\(gongs) \(gongs == 1 ? "gong" : "gongs") • \(totalMinutes - minute)m remaining"
+            }
+
+            let soundFileName = "gong_\(min(3, max(1, gongs)))x.wav"
+            content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: soundFileName))
+
+            if #available(iOS 15.0, *) {
+                content.interruptionLevel = .timeSensitive
+            }
+
+            // Fire shortly after the in-app gong so a live timer can cancel the fallback first.
+            let trigger = UNTimeIntervalNotificationTrigger(
+                timeInterval: max(1.0, delta + 2.0),
+                repeats: false
+            )
+
+            let request = UNNotificationRequest(
+                identifier: "\(idPrefix)\(generation)_\(minute)",
+                content: content,
+                trigger: trigger
+            )
+            center.add(request)
+        }
+    }
+
     func cancelMilestone(minute: Int) {
+        let prefix = idPrefix
         center.getPendingNotificationRequests { requests in
             let ids = requests.map(\.identifier).filter {
-                $0.hasPrefix(self.idPrefix) && Self.minute(fromMilestoneIdentifier: $0) == minute
+                $0.hasPrefix(prefix) && GongNotificationFallbackManager.minute(fromMilestoneIdentifier: $0) == minute
             }
             UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         }
         center.getDeliveredNotifications { notifications in
             let ids = notifications.map(\.request.identifier).filter {
-                $0.hasPrefix(self.idPrefix) && Self.minute(fromMilestoneIdentifier: $0) == minute
+                $0.hasPrefix(prefix) && GongNotificationFallbackManager.minute(fromMilestoneIdentifier: $0) == minute
             }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
         }
@@ -539,10 +553,20 @@ final class MeditationTimerViewModel: ObservableObject {
         GongAudioEngine.shared.startKeepAlive()
 
         GongNotificationFallbackManager.shared.requestAuthorization()
+        let durationMinutes = selectedDurationMinutes
         GongNotificationFallbackManager.shared.scheduleRemainingMilestones(
-            totalMinutes: selectedDurationMinutes,
+            totalMinutes: durationMinutes,
             elapsedSeconds: elapsedSeconds,
-            gongCountProvider: { [weak self] min in self?.gongCount(forMinute: min) ?? 0 }
+            gongCountProvider: { minute in
+                if minute == durationMinutes || minute == 0 {
+                    return 3
+                } else if minute % 15 == 0 {
+                    return 2
+                } else if minute % 5 == 0 {
+                    return 1
+                }
+                return 0
+            }
         )
 
         if isFreshStart {
