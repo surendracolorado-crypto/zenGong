@@ -6,6 +6,7 @@ import UserNotifications
 import UIKit
 
 // MARK: - Tibetan Singing Bowl Synthesizer & Background Audio Engine
+@MainActor
 final class GongAudioEngine {
     static let shared = GongAudioEngine()
 
@@ -173,6 +174,7 @@ final class GongAudioEngine {
 }
 
 // MARK: - HealthKit Mindful Minutes Manager
+@MainActor
 final class HealthKitManager {
     static let shared = HealthKitManager()
     private let store = HKHealthStore()
@@ -198,6 +200,7 @@ final class HealthKitManager {
 }
 
 // MARK: - Local Notification Dead-Man's-Switch Fallback
+@MainActor
 final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterDelegate {
     static let shared = GongNotificationFallbackManager()
     private let center = UNUserNotificationCenter.current()
@@ -266,18 +269,19 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
     }
 
     func cancelAllMilestones() {
-        center.getPendingNotificationRequests { [center, idPrefix] requests in
-            let ids = requests.map(\.identifier).filter { $0.hasPrefix(idPrefix) }
-            center.removePendingNotificationRequests(withIdentifiers: ids)
+        let prefix = idPrefix
+        center.getPendingNotificationRequests { requests in
+            let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
         }
     }
 
-    func userNotificationCenter(
+    nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        if notification.request.identifier.hasPrefix(idPrefix) {
+        if notification.request.identifier.hasPrefix("zen_gong_milestone_") {
             completionHandler([])
         } else {
             completionHandler([.banner, .sound])
