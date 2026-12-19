@@ -23,9 +23,6 @@ jobs:
       PROJECT_PATH: ZenGong.xcodeproj
       SCHEME_NAME: ZenGong
       CONFIGURATION: Release
-      ARCHIVE_PATH: ${{ runner.temp }}/ZenGong.xcarchive
-      EXPORT_PATH: ${{ runner.temp }}/ZenGongExport
-      ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
 
     steps:
       - name: Checkout repository
@@ -84,8 +81,10 @@ jobs:
         env:
           ASC_PRIVATE_KEY_P8: ${{ secrets.ASC_PRIVATE_KEY_P8 }}
         run: |
+          ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
           printf '%s\n' "$ASC_PRIVATE_KEY_P8" > "$ASC_KEY_PATH"
           chmod 600 "$ASC_KEY_PATH"
+          echo "ASC_KEY_PATH=$ASC_KEY_PATH" >> "$GITHUB_ENV"
 
       - name: Inject Team ID into ExportOptions.plist
         env:
@@ -108,7 +107,7 @@ jobs:
             -scheme "$SCHEME_NAME" \
             -configuration "$CONFIGURATION" \
             -destination "generic/platform=iOS" \
-            -archivePath "$ARCHIVE_PATH" \
+            -archivePath "$RUNNER_TEMP/ZenGong.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
             -allowProvisioningUpdates \
@@ -122,8 +121,8 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           xcodebuild -exportArchive \
-            -archivePath "$ARCHIVE_PATH" \
-            -exportPath "$EXPORT_PATH" \
+            -archivePath "$RUNNER_TEMP/ZenGong.xcarchive" \
+            -exportPath "$RUNNER_TEMP/ZenGongExport" \
             -exportOptionsPlist ExportOptions.plist \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$ASC_KEY_PATH" \
@@ -133,4 +132,4 @@ jobs:
       - name: Clean up API key from runner
         if: always()
         run: |
-          rm -f "$ASC_KEY_PATH"
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
