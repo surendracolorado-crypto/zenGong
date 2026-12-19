@@ -1,0 +1,7 @@
+# Zen Gong Cursor Rules
+- Keep Swift 6 multi-target boundaries:
+  - Shared/MeditationActivityAttributes.swift & Shared/MeditationLiveIntents.swift -> ZenGong + ZenGongWidgetExtension
+  - Shared/ZenSyncManager.swift -> ZenGong + ZenGongWatch
+- Preserve UserDefaults state persistence keys and WCSession snapshot keys across edits.
+- Keep ZEN GONG branding while surfacing Vipassana in App Store metadata and accessibility copy.
+- Maintain offline-first privacy (no analytics, ads, or network calls).
