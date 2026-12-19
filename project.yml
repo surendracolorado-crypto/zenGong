@@ -1,0 +1,92 @@
+name: ZenGong
+options:
+  bundleIdPrefix: com.chauhan.zengong
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: $(APPLE_TEAM_ID)
+
+targets:
+  ZenGong:
+    type: application
+    platform: iOS
+    sources:
+      - path: ZenGong
+        excludes:
+          - "**/.DS_Store"
+      - path: Shared/MeditationActivityAttributes.swift
+      - path: Shared/MeditationLiveIntents.swift
+      - path: Shared/ZenSyncManager.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong
+        INFOPLIST_KEY_NSSupportsLiveActivities: YES
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes in Apple Health."
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes in Apple Health."
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait"
+        CODE_SIGN_STYLE: Automatic
+    entitlements:
+      path: ZenGong/ZenGong.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        aps-environment: development
+    info:
+      path: ZenGong/Info.plist
+      properties:
+        UIBackgroundModes:
+          - audio
+    dependencies:
+      - target: ZenGongWidgetExtension
+      - target: ZenGongWatch
+        embed: true
+
+  ZenGongWidgetExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ZenGongWidgetExtension
+        excludes:
+          - "**/.DS_Store"
+      - path: Shared/MeditationActivityAttributes.swift
+      - path: Shared/MeditationLiveIntents.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong.ZenGongWidgetExtension
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: ZenGongWidgetExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Zen Gong Live Activity
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  ZenGongWatch:
+    type: watchkit2-container
+    platform: watchOS
+    sources:
+      - path: ZenGongWatch
+        excludes:
+          - "**/.DS_Store"
+      - path: Shared/ZenSyncManager.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chauhan.zengong.watchkitapp
+        WKCompanionAppBundleIdentifier: com.chauhan.zengong
+        CODE_SIGN_STYLE: Automatic
+    entitlements:
+      path: ZenGongWatch/ZenGongWatch.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+    info:
+      path: ZenGongWatch/Info.plist
+      properties:
+        WKBackgroundModes:
+          - mindfulness
+        NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."
+        NSHealthUpdateUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes."

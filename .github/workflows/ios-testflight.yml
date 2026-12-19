@@ -1,0 +1,136 @@
+name: Archive & Upload Zen Gong to App Store Connect
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'ZenGong/**'
+      - 'ZenGongWidgetExtension/**'
+      - 'ZenGongWatch/**'
+      - 'Shared/**'
+      - 'Assets/**'
+      - 'project.yml'
+      - 'ExportOptions.plist'
+
+jobs:
+  archive-and-upload:
+    name: Build, Archive & Upload (iOS + Widget + watchOS)
+    runs-on: macos-15
+
+    env:
+      PROJECT_PATH: ZenGong.xcodeproj
+      SCHEME_NAME: ZenGong
+      CONFIGURATION: Release
+      ARCHIVE_PATH: ${{ runner.temp }}/ZenGong.xcarchive
+      EXPORT_PATH: ${{ runner.temp }}/ZenGongExport
+      ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Prepare 1024x1024 AppIcon asset catalogs
+        run: |
+          set -euo pipefail
+          SRC_ICON="Assets/ZenGongAppIcon.jpg"
+          test -f "$SRC_ICON"
+
+          for catalog in "ZenGong/Assets.xcassets" "ZenGongWatch/Assets.xcassets"; do
+            ICONSET="$catalog/AppIcon.appiconset"
+            mkdir -p "$ICONSET"
+            sips -s format png -z 1024 1024 "$SRC_ICON" --out "$ICONSET/AppIcon-1024.png" >/dev/null
+            python3 - <<'PY' "$ICONSET/AppIcon-1024.png"
+          import sys
+          try:
+              from PIL import Image
+              p = sys.argv[1]
+              im = Image.open(p).convert("RGB").resize((1024, 1024))
+              im.save(p, format="PNG", optimize=True)
+          except Exception:
+              pass
+          PY
+            cat > "$ICONSET/Contents.json" <<'JSON'
+          {
+            "images": [
+              {
+                "filename": "AppIcon-1024.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
+            ],
+            "info": {
+              "author": "xcode",
+              "version": 1
+            }
+          }
+          JSON
+          done
+
+      - name: Install XcodeGen & generate ZenGong.xcodeproj
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate --spec project.yml
+          test -d "$PROJECT_PATH"
+
+      - name: Write App Store Connect API Key (.p8)
+        env:
+          ASC_PRIVATE_KEY_P8: ${{ secrets.ASC_PRIVATE_KEY_P8 }}
+        run: |
+          printf '%s\n' "$ASC_PRIVATE_KEY_P8" > "$ASC_KEY_PATH"
+          chmod 600 "$ASC_KEY_PATH"
+
+      - name: Inject Team ID into ExportOptions.plist
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          sed -i '' "s/__TEAM_ID__/${APPLE_TEAM_ID}/g" ExportOptions.plist
+
+      - name: Set unique build number from GitHub run number
+        run: |
+          xcrun agvtool new-version -all "${{ github.run_number }}" || true
+
+      - name: Archive Zen Gong (iOS + WidgetKit + watchOS)
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          xcodebuild archive \
+            -project "$PROJECT_PATH" \
+            -scheme "$SCHEME_NAME" \
+            -configuration "$CONFIGURATION" \
+            -destination "generic/platform=iOS" \
+            -archivePath "$ARCHIVE_PATH" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Export & Upload to App Store Connect / TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$ARCHIVE_PATH" \
+            -exportPath "$EXPORT_PATH" \
+            -exportOptionsPlist ExportOptions.plist \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Clean up API key from runner
+        if: always()
+        run: |
+          rm -f "$ASC_KEY_PATH"
