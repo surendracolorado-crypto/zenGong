@@ -10,9 +10,9 @@ final class MeditationIntentBridge {
 }
 
 struct ToggleMeditationIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Pause or Resume Meditation"
-    static var description = IntentDescription("Toggles the active Zen Gong meditation timer.")
-    static var openAppWhenRun: Bool = false
+    nonisolated(unsafe) static var title: LocalizedStringResource = "Pause or Resume Meditation"
+    nonisolated(unsafe) static var description = IntentDescription("Toggles the active Zen Gong meditation timer.")
+    nonisolated(unsafe) static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult {
         await MainActor.run {
@@ -23,9 +23,9 @@ struct ToggleMeditationIntent: LiveActivityIntent {
 }
 
 struct EndMeditationIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "End Meditation Session"
-    static var description = IntentDescription("Stops and resets the current Zen Gong meditation timer.")
-    static var openAppWhenRun: Bool = false
+    nonisolated(unsafe) static var title: LocalizedStringResource = "End Meditation Session"
+    nonisolated(unsafe) static var description = IntentDescription("Stops and resets the current Zen Gong meditation timer.")
+    nonisolated(unsafe) static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult {
         await MainActor.run {
