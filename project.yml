@@ -41,6 +41,9 @@ targets:
       properties:
         UIBackgroundModes:
           - audio
+        NSSupportsLiveActivities: true
+        NSHealthShareUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes in Apple Health."
+        NSHealthUpdateUsageDescription: "Zen Gong logs your completed meditation sessions as Mindful Minutes in Apple Health."
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
