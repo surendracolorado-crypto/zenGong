@@ -289,7 +289,7 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
         }
     }
 
-    func cancelAllMilestones(completion: (() -> Void)? = nil) {
+    func cancelAllMilestones(completion: (@Sendable () -> Void)? = nil) {
         let prefix = idPrefix
         center.getPendingNotificationRequests { requests in
             let ids = requests.map(\.identifier).filter { $0.hasPrefix(prefix) }
@@ -308,9 +308,10 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
     ) {
         if notification.request.identifier.hasPrefix("zen_gong_milestone_") {
             let minute = Self.minute(fromMilestoneIdentifier: notification.request.identifier)
+            let handler = NotificationPresentationHandler(completionHandler)
             Task { @MainActor in
                 let playedInApp = MeditationTimerViewModel.shared.handleMilestoneNotification(minute: minute)
-                completionHandler(playedInApp ? [] : [.banner, .sound])
+                handler.call(playedInApp ? [] : [.banner, .sound])
             }
         } else {
             completionHandler([.banner, .sound])
@@ -334,6 +335,14 @@ final class GongNotificationFallbackManager: NSObject, UNUserNotificationCenterD
 
     nonisolated private static func minute(fromMilestoneIdentifier identifier: String) -> Int {
         Int(identifier.split(separator: "_").last ?? "") ?? 0
+    }
+}
+
+private struct NotificationPresentationHandler: @unchecked Sendable {
+    let call: (UNNotificationPresentationOptions) -> Void
+
+    init(_ call: @escaping (UNNotificationPresentationOptions) -> Void) {
+        self.call = call
     }
 }
 
